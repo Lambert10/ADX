@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+apps/web/dist/
+
+# Local env files
+.env
+.env.*
+!.env.example
+
+# Runtime data and logs
+*.log
+data/
+
+# Editor/OS
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Windows special file sometimes created in root
+nul

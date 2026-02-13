@@ -1,0 +1,302 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  PM
+  CONSULTOR
+  FINANZAS
+  CLIENTE
+  SPONSOR
+  CHANGE_MANAGER
+}
+
+enum ProjectStatus {
+  DRAFT
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+}
+
+enum ApprovalType {
+  HOURS
+  EXPENSE
+  SCOPE_CHANGE
+  INVOICE
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum DocumentKind {
+  SOW
+  CHANGE_PLAN
+  MINUTES
+  DELIVERABLE
+  OTHER
+}
+
+enum NotificationType {
+  MILESTONE
+  DEADLINE
+  APPROVAL_PENDING
+  REMINDER
+  SYSTEM
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  READ
+}
+
+model User {
+  id       String @id @default(cuid())
+  email    String @unique
+  name     String
+  password String
+
+  memberships Membership[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Tenant {
+  id   String @id @default(cuid())
+  slug String @unique
+  name String
+
+  memberships   Membership[]
+  clients       ClientAccount[]
+  projects      Project[]
+  templates     DocumentTemplate[]
+  documents     Document[]
+  approvals     ApprovalRequest[]
+  notifications Notification[]
+  auditLogs     AuditLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Membership {
+  id       String @id @default(cuid())
+  userId   String
+  tenantId String
+  role     Role
+  isActive Boolean @default(true)
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  projectMemberships ProjectMember[]
+  createdProjects    Project[]          @relation("ProjectCreatedBy")
+  createdTemplates   DocumentTemplate[] @relation("TemplateCreatedBy")
+  uploadedDocuments  Document[]         @relation("DocumentUploadedBy")
+  requestedApprovals ApprovalRequest[]  @relation("ApprovalRequestedBy")
+  reviewedApprovals  ApprovalRequest[]  @relation("ApprovalReviewedBy")
+  notifications      Notification[]
+  auditLogs          AuditLog[]         @relation("AuditActor")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, tenantId])
+  @@index([tenantId, role])
+}
+
+model ClientAccount {
+  id       String @id @default(cuid())
+  tenantId String
+  name     String
+  code     String?
+  email    String?
+  phone    String?
+  accessRole Role @default(CLIENTE)
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  projects Project[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, name])
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}
+
+model Project {
+  id          String        @id @default(cuid())
+  tenantId    String
+  clientId    String?
+  createdById String?
+  name        String
+  code        String?
+  description String?
+  status      ProjectStatus @default(ACTIVE)
+
+  tenant    Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client    ClientAccount? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  createdBy Membership?  @relation("ProjectCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  members       ProjectMember[]
+  documents     Document[]
+  approvals     ApprovalRequest[]
+  notifications Notification[]
+  auditLogs     AuditLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, code])
+  @@index([tenantId, status])
+  @@index([clientId])
+}
+
+model ProjectMember {
+  id           String @id @default(cuid())
+  projectId    String
+  membershipId String
+  roleOverride Role?
+
+  project    Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([projectId, membershipId])
+  @@index([membershipId])
+}
+
+model AuditLog {
+  id                String @id @default(cuid())
+  tenantId          String
+  projectId         String?
+  actorMembershipId String?
+  entityType        String
+  entityId          String
+  action            String
+  previousData      Json?
+  newData           Json?
+  metadata          Json?
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project Project?   @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  actor   Membership? @relation("AuditActor", fields: [actorMembershipId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([projectId, createdAt])
+}
+
+model DocumentTemplate {
+  id                  String @id @default(cuid())
+  tenantId            String
+  createdById         String?
+  name                String
+  kind                DocumentKind
+  body                Json?
+
+  tenant    Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy Membership? @relation("TemplateCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  documents Document[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, name, kind])
+  @@index([tenantId, kind])
+}
+
+model Document {
+  id            String       @id @default(cuid())
+  tenantId      String
+  projectId     String
+  templateId    String?
+  uploadedById  String?
+  name          String
+  kind          DocumentKind
+  version       Int          @default(1)
+  storagePath   String
+  metadata      Json?
+
+  tenant     Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project    Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  template   DocumentTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  uploadedBy Membership?      @relation("DocumentUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId, projectId, kind])
+}
+
+model ApprovalRequest {
+  id           String         @id @default(cuid())
+  tenantId     String
+  projectId    String
+  type         ApprovalType
+  status       ApprovalStatus @default(PENDING)
+  title        String
+  description  String?
+  amount       Decimal?       @db.Decimal(12, 2)
+  hours        Decimal?       @db.Decimal(8, 2)
+  requestedById String
+  reviewedById  String?
+  dueAt        DateTime?
+  decidedAt    DateTime?
+  evidenceUrl  String?
+  payload      Json?
+
+  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  requestedBy Membership  @relation("ApprovalRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  reviewedBy  Membership? @relation("ApprovalReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId, status, dueAt])
+  @@index([projectId, status])
+}
+
+model Notification {
+  id           String             @id @default(cuid())
+  tenantId     String
+  membershipId String
+  projectId    String?
+  type         NotificationType
+  status       NotificationStatus @default(PENDING)
+  title        String
+  message      String
+  payload      Json?
+  dueAt        DateTime?
+  sentAt       DateTime?
+  readAt       DateTime?
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  project    Project?   @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId, membershipId, status])
+  @@index([tenantId, dueAt])
+}
